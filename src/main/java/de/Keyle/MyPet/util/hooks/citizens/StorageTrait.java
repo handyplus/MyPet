@@ -52,7 +52,7 @@ import de.Keyle.MyPet.api.player.Permissions;
 import de.Keyle.MyPet.api.repository.RepositoryCallback;
 import de.Keyle.MyPet.api.util.EnumSelector;
 import de.Keyle.MyPet.api.util.locale.Translation;
-import de.Keyle.MyPet.gui.selectionmenu.MyPetSelectionGui;
+import de.Keyle.MyPet.gui.MyPetSelectionGui;
 import de.Keyle.MyPet.util.hooks.CitizensHook;
 import de.Keyle.MyPet.util.hooks.VaultHook;
 import net.citizensnpcs.api.event.NPCRightClickEvent;

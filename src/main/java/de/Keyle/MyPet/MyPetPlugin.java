@@ -174,19 +174,19 @@ public final class MyPetPlugin extends JavaPlugin implements de.Keyle.MyPet.api.
     /**
      * 检查服务器运行的 Minecraft 版本是否比最后受支持的版本更新。
      *
-     * @return 如果服务器版本比 26.3 更新且没有受支持的兼容模块，则返回 true
+     * @return 如果服务器版本比 26.4 更新且没有受支持的兼容模块，则返回 true
      */
     private boolean isNewerThanMyPet3() {
         String minecraftVersion = compatUtil.getMinecraftVersion();
         boolean unsupported = compatUtil.getInternalVersion() == null || !MyPetVersion.isValidBukkitPacket(compatUtil.getInternalVersion());
         return unsupported && minecraftVersion != null && !minecraftVersion.equals("0.0.0")
-                && compatUtil.compareWithMinecraftVersion("26.3") >= 0;
+                && compatUtil.compareWithMinecraftVersion("26.4") >= 0;
     }
 
     public void onEnable() {
         this.isReady = false;
 
-        // MyPet 3 止于 Minecraft 26.3。在更新的版本上，请在初始化插件之前停止。
+        // MyPet 3 止于 Minecraft 26.4。在更新的版本上，请在初始化插件之前停止。
         if (isNewerThanMyPet3()) {
             String minecraftVersion = compatUtil.getMinecraftVersion();
             getLogger().warning("This version of MyPet is not compatible with Minecraft " + minecraftVersion + ".");

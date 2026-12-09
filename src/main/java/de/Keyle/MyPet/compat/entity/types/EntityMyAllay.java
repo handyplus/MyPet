@@ -1,0 +1,195 @@
+/*
+ * This file is part of MyPet
+ *
+ * Copyright © 2011-2020 Keyle
+ * MyPet is licensed under the GNU Lesser General Public License.
+ *
+ * MyPet is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * MyPet is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package de.Keyle.MyPet.compat.entity.types;
+
+import com.mojang.datafixers.util.Pair;
+import de.Keyle.MyPet.MyPetApi;
+import de.Keyle.MyPet.api.Configuration;
+import de.Keyle.MyPet.api.entity.EntitySize;
+import de.Keyle.MyPet.api.entity.EquipmentSlot;
+import de.Keyle.MyPet.api.entity.MyPet;
+import de.Keyle.MyPet.api.entity.types.MyAllay;
+import de.Keyle.MyPet.compat.entity.EntityMyFlyingPet;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerEntity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
+import de.Keyle.MyPet.compat.util.CompatItemStack;
+
+import java.util.List;
+
+import static de.Keyle.MyPet.compat.util.HandSlot.getSlotForHand;
+
+@EntitySize(width = 0.4F, height = 0.8F)
+public class EntityMyAllay extends EntityMyFlyingPet {
+
+	public EntityMyAllay(Level world, MyPet myPet) {
+		super(world, myPet);
+	}
+
+	/**
+	 * 返回 MyPet 死亡时播放的声音
+	 */
+	@Override
+	protected String getMyPetDeathSound() {
+		return "entity.allay.death";
+	}
+
+	/**
+	 * 返回 MyPet 受伤时播放的声音
+	 */
+	@Override
+	protected String getHurtSound() {
+		return "entity.allay.hurt";
+	}
+
+	/**
+	 * 返回 MyPet 的默认声音
+	 */
+	@Override
+	protected String getLivingSound() {
+		if(hasItemInSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND)) {
+			return "entity.allay.ambient_with_item";
+		}
+		return "entity.allay.ambient_without_item";
+	}
+
+	/**
+	 * 当玩家右键点击此 MyPet 时调用
+	 * 返回：
+	 * true：右键有反应
+	 * false：右键无反应
+	 */
+	@Override
+	public InteractionResult handlePlayerInteraction(Player entityhuman, InteractionHand enumhand, ItemStack itemStack) {
+		if (super.handlePlayerInteraction(entityhuman, enumhand, itemStack).consumesAction()) {
+			return InteractionResult.CONSUME;
+		}
+
+		if (getOwner().equals(entityhuman)) {
+			if (itemStack != null && itemStack.getItem() != Items.AIR && canUseItem() && getOwner().getPlayer().isSneaking()) {
+				if (super.handlePlayerInteraction(entityhuman, enumhand, itemStack).consumesAction()) {
+					return InteractionResult.CONSUME;
+				}
+				if (itemStack.getItem() != Items.SHEARS && getOwner().getPlayer().isSneaking() && canEquip()) {
+					ItemStack itemInSlot = CraftItemStack.asNMSCopy(getMyPet().getEquipment(EquipmentSlot.MainHand));
+					if (itemInSlot != null && itemInSlot.getItem() != Items.AIR && itemInSlot != ItemStack.EMPTY && !entityhuman.getAbilities().instabuild) {
+						ItemEntity entityitem = new ItemEntity(this.level(), this.getX(), this.getY() + 1, this.getZ(), itemInSlot);
+						entityitem.pickupDelay = 10;
+						entityitem.setDeltaMovement(entityitem.getDeltaMovement().add(0, this.random.nextFloat() * 0.05F, 0));
+						this.level().addFreshEntity(entityitem);
+					}
+					getMyPet().setEquipment(EquipmentSlot.MainHand, CompatItemStack.asBukkitCopy(itemStack));
+					if (itemStack != ItemStack.EMPTY && !entityhuman.getAbilities().instabuild) {
+						itemStack.shrink(1);
+						if (itemStack.getCount() <= 0) {
+							entityhuman.getInventory().setItem(entityhuman.getInventory().getSelectedSlot(), ItemStack.EMPTY);
+						}
+					}
+					return InteractionResult.CONSUME;
+				} else if (itemStack.getItem() == Items.SHEARS && getOwner().getPlayer().isSneaking() && canEquip()) {
+					boolean hadEquipment = false;
+					for (EquipmentSlot slot : EquipmentSlot.values()) {
+						ItemStack itemInSlot = CraftItemStack.asNMSCopy(getMyPet().getEquipment(slot));
+						if (itemInSlot != null && itemInSlot.getItem() != Items.AIR) {
+							ItemEntity entityitem = new ItemEntity(this.level(), this.getX(), this.getY() + 1, this.getZ(), itemInSlot);
+							entityitem.pickupDelay = 10;
+							entityitem.setDeltaMovement(entityitem.getDeltaMovement().add(0, this.random.nextFloat() * 0.05F, 0));
+							this.level().addFreshEntity(entityitem);
+							getMyPet().setEquipment(slot, null);
+							hadEquipment = true;
+						}
+					}
+					if (hadEquipment) {
+						this.playSound(BuiltInRegistries.SOUND_EVENT.get(Identifier.tryParse("entity.allay.item_thrown")).get().value());
+						if (itemStack != ItemStack.EMPTY && !entityhuman.getAbilities().instabuild) {
+							try {
+								itemStack.hurtAndBreak(1, entityhuman, getSlotForHand(enumhand));
+							} catch (Error e) {
+								// TODO 待移除
+							}
+						}
+					}
+					return InteractionResult.CONSUME;
+				}
+			}
+		}
+		return InteractionResult.FAIL;
+	}
+
+	@Override
+	public void updateVisuals() {
+		Bukkit.getScheduler().runTaskLater(MyPetApi.getPlugin(), () -> {
+			if (getMyPet().getStatus() == MyPet.PetState.Here) {
+				setPetEquipment(CraftItemStack.asNMSCopy(getMyPet().getEquipment(EquipmentSlot.MainHand)));
+			}
+		}, 5L);
+	}
+
+	@Override
+	public MyAllay getMyPet() {
+		return (MyAllay) myPet;
+	}
+
+	public void setPetEquipment(ItemStack itemStack) {
+		((ServerLevel) this.level()).getChunkSource().sendToTrackingPlayersAndSelf(this, new ClientboundSetEquipmentPacket(getId(), List.of(new Pair<>(net.minecraft.world.entity.EquipmentSlot.MAINHAND, itemStack))));
+	}
+
+	@Override
+	public ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot vanillaSlot) {
+		if (MyPetApi.getPlatformHelper().doStackWalking(ServerEntity.class, 2) && getMyPet() != null) {
+			EquipmentSlot slot = EquipmentSlot.getSlotById(vanillaSlot.getId());
+			if (getMyPet().getEquipment(slot) != null) {
+				return CraftItemStack.asNMSCopy(getMyPet().getEquipment(slot));
+			}
+		}
+		return super.getItemBySlot(vanillaSlot);
+	}
+
+	@Override
+	public void onLivingUpdate() {
+		super.onLivingUpdate();
+		if (Configuration.MyPet.Allay.CAN_GLIDE) {
+			if (!this.onGround && this.getDeltaMovement().y() < 0.0D) {
+				this.setDeltaMovement(getDeltaMovement().multiply(1, 0.6D, 1));
+			}
+		}
+
+		this.updateVisuals();
+	}
+
+	@Override
+	protected boolean checkInteractCooldown() {
+		boolean val = super.checkInteractCooldown();
+		this.interactCooldown = 5;
+		return val;
+	}
+}

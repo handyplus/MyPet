@@ -69,21 +69,8 @@ public class CompatUtil {
 
         String classPath = clazz.getCanonicalName();
         if (classPath.startsWith("de.Keyle.MyPet")) {
-            if (MyPetVersion.isSpecialMCVersion(minecraftVersion)) {
-                int special = Integer.parseInt(minecraftVersion.split("\\.")[2]);
-                for (int i = special; i > 0; i--)
-                    try {
-                        String specVers = internalVersion + "_" + i;
-                        classPath = "de.Keyle.MyPet.compat." + specVers + "." + path + (path != null && !path.isEmpty() ? "." : "") + className;
-                        Class.forName(classPath);
-                        break;
-                    } catch (ClassNotFoundException | LinkageError ignored) {
-                        // LinkageError（例如 NoClassDefFoundError）：被探测的兼容类引用了
-                        // 本服务器上缺失的 NMS 符号 —— 跳过它并尝试下一个候选。
-                    }
-            } else {
-                classPath = "de.Keyle.MyPet.compat." + internalVersion + "." + path + (path != null && !path.isEmpty() ? "." : "") + className;
-            }
+            // 兼容模块的包名已去掉版本段（统一为 de.Keyle.MyPet.compat.*），不再按 NMS 版本拼路径。
+            classPath = "de.Keyle.MyPet.compat." + path + (path != null && !path.isEmpty() ? "." : "") + className;
         }
 
         try {
