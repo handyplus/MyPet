@@ -34,8 +34,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 只取 <project> 直接子节点下的版本，避免误读插件依赖版本
-          VERSION=$(xmllint --xpath 'string(/*[local-name()="project"]/*[local-name()="version"])' pom.xml)
+          # 只取 <project> 直接子节点下的版本：从 <artifactId>mypet</artifactId> 下一行读取。
+          # runner 默认没有 xmllint，这里用纯 awk，避免 exit 127
+          VERSION=$(awk '/<artifactId>mypet<\/artifactId>/{getline; gsub(/^[[:space:]]*<version>|<\/version>[[:space:]]*$/, ""); print; exit}' pom.xml)
           if [ -z "$VERSION" ]; then
             echo "::error::无法从 pom.xml 读取项目版本"
             exit 1
