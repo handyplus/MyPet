@@ -5,8 +5,61 @@ on:
     branches: [master, development]
   workflow_dispatch:
 
+# 发布 Release 需要写权限（GITHUB_TOKEN 默认只读）
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '25'
+
 jobs:
+  # 读取 pom 版本并判断是否已经有对应的 Release
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      release: ${{ steps.meta.outputs.release }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve project version
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 只取 <project> 直接子节点下的版本，避免误读插件依赖版本
+          VERSION=$(xmllint --xpath 'string(/*[local-name()="project"]/*[local-name()="version"])' pom.xml)
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法从 pom.xml 读取项目版本"
+            exit 1
+          fi
+          # 版本号含 -SNAPSHOT / -dev 等后缀时视为预发布
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *)   PRERELEASE=false ;;
+          esac
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            RELEASE=false
+            echo "Release $TAG 已存在，本次只构建产物"
+          else
+            RELEASE=true
+            echo "检测到新版本，将创建 Release $TAG"
+          fi
+          echo "version=$VERSION"   >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG"           >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE"   >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -17,7 +70,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ env.JAVA_VERSION }}
           cache: maven
 
       # 私库凭据：把仓库里的 settings.xml 以 base64 存进 MAVEN_SETTINGS_BASE64 密钥
@@ -25,11 +78,30 @@ jobs:
         run: echo "${{ secrets.MAVEN_SETTINGS_BASE64 }}" | base64 --decode > $HOME/.m2/settings.xml
 
       - name: Build
-        run: mvn -B -ntp clean package
+        run: >-
+          mvn -B -ntp clean package
+          -DbuildType=${{ needs.version.outputs.release == 'true' && 'release' || 'snapshot' }}
+          -DbuildNumber=${GITHUB_RUN_NUMBER}
 
       - name: Upload JAR
         uses: actions/upload-artifact@v7
         with:
-          name: MyPet-jar
+          name: MyPet-${{ needs.version.outputs.version }}-${{ github.run_number }}
           path: target/MyPet-*.jar
           if-no-files-found: error
+
+      - name: Publish Release
+        if: needs.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh release create "$TAG" target/MyPet-*.jar \
+            --repo "${{ github.repository }}" \
+            --target "$SHA" \
+            --title "MyPet $VERSION" \
+            --generate-notes \
+            --prerelease="$PRERELEASE"
